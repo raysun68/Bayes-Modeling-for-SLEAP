@@ -9628,17 +9628,17 @@ library(dplyr)
 library(tidyverse)
 library(ggplot2)
 SimBA_sum <- read_excel(
-  "Sum_1106.xlsx",
+  "IS13&14 SimBA + BORIS Summary Updated.xlsx",
   sheet = "SimBA Summary"
 )
 
 Boris_sum <- read_excel(
-  "Sum_1106.xlsx",
+  "IS13&14 SimBA + BORIS Summary Updated.xlsx",
   sheet = "Boris Summary"
 )
-isolation_list = c("15_14_15", "14_45_07", "17_37_58", "16_40_59", "15_43_36", "17_08_59", "14_09_19", "14_39_00", "15_09_14", "15_23_34", "16_31_21", "16_58_53", "17_26_27")
+isolation_list = c("15_14_15", "14_45_07", "17_37_58", "16_40_59", "15_43_36", "17_08_59", "14_09_19", "14_39_00", "15_09_14", "15_23_34", "16_31_21", "16_58_53", "17_26_27", "13_54_29", "14_10_39", "14_25_44")
 sum_bouts = read_excel("sum_full3.xlsx")
-boris_bouts = read_excel("boris_full3.xlsx")
+boris_bouts = read_excel("IS13&14BORIS_Updated.xlsx")
 sum_social = sum_bouts |>
   filter(behavior == "approach_social" | behavior == "nonapproach_social") |>
   mutate(bout_time = end_time - start_time)
@@ -9740,7 +9740,7 @@ ggplot(
     labels = c("0", "1", "2", "3", "5", "10", "15")
   ) +
   labs(
-    title = "IS14 Boris Social Bout Duration",
+    title = "IS13&14 Boris Social Bout Duration",
     x = "Bout Duration (s)",
     y = "Count",
     fill = "Group"
@@ -9857,7 +9857,7 @@ ggplot(
     labels = c("0", "1", "2", "3", "5", "10", "15")
   ) +
   labs(
-    title = "IS14 BORIS Freeze Bout Duration",
+    title = "IS13&14 BORIS Freeze Bout Duration",
     x = "Bout Duration (s)",
     y = "Count",
     fill = "Group"
@@ -9977,7 +9977,7 @@ ggplot(
     labels = c("0", "1", "2", "3", "5", "10", "15")
   ) +
   labs(
-    title = "IS14 SimBA Social Bout Duration",
+    title = "IS13&14 SimBA Social Bout Duration",
     x = "Bout Duration (s)",
     y = "Count",
     fill = "Group"
@@ -10094,7 +10094,7 @@ ggplot(
     labels = c("0", "1", "2", "3", "5", "10", "15")
   ) +
   labs(
-    title = "IS14 SimBA Freeze Bout Duration",
+    title = "IS13&14 SimBA Freeze Bout Duration",
     x = "Bout Duration (s)",
     y = "Count",
     fill = "Group"
@@ -11007,2477 +11007,1386 @@ ggplot(
 ```
 
 ```{r}
+# ------------------------------------------------------------
+# SimBA: Total duration of AS, AF, BAS, BAF
+# ------------------------------------------------------------
 
-simba_plot <- SimBA_sum %>%
+simba_duration <- sum_bouts %>%
   mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  )
-
-simba_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(`Approach Social bouts`, na.rm = TRUE),
-    sd_bouts = sd(`Approach Social bouts`, na.rm = TRUE),
+    bout_time = end_time - start_time,
+    Behavior = case_when(
+      str_to_lower(behavior) == "approach_social" ~ "AS",
+      str_to_lower(behavior) == "approach_freeze" ~ "AF",
+      str_to_lower(behavior) == "nonapproach_social" ~ "BAS",
+      str_to_lower(behavior) == "nonapproach_freeze" ~ "BAF",
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  filter(
+    !is.na(Behavior),
+    is.finite(bout_time),
+    bout_time >= 0
+  ) %>%
+  group_by(Behavior) %>%
+  summarise(
+    Total_Duration = sum(bout_time),
+    N_Bouts = n(),
     .groups = "drop"
+  ) %>%
+  mutate(Method = "SimBA")
+
+
+# ------------------------------------------------------------
+# BORIS: Total duration of AS, AF, BAS, BAF
+# ------------------------------------------------------------
+
+boris_duration <- boris_bouts %>%
+  mutate(
+    bout_time = `Stop (s)` - `Start (s)`,
+    Behavior = case_when(
+      str_detect(`Behavior`, regex("E-I-social", ignore_case = TRUE)) ~ "AS",
+      str_detect(`Behavior`, regex("E-I-freez", ignore_case = TRUE)) ~ "AF",
+      str_detect(`Behavior`, regex("I-E-social", ignore_case = TRUE)) ~ "BAS",
+      str_detect(`Behavior`, regex("I-E-freez", ignore_case = TRUE)) ~ "BAF",
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  filter(
+    !is.na(Behavior),
+    is.finite(bout_time),
+    bout_time >= 0
+  ) %>%
+  group_by(Behavior) %>%
+  summarise(
+    Total_Duration = sum(bout_time),
+    N_Bouts = n(),
+    .groups = "drop"
+  ) %>%
+  mutate(Method = "BORIS")
+
+
+# ------------------------------------------------------------
+# Combine results
+# ------------------------------------------------------------
+
+duration_comparison <- bind_rows(
+  simba_duration,
+  boris_duration
+) %>%
+  mutate(
+    Behavior = factor(
+      Behavior,
+      levels = c("AS", "AF", "BAS", "BAF")
+    ),
+    Method = factor(
+      Method,
+      levels = c("SimBA", "BORIS")
+    )
   )
 
-# t-test
-tt <- t.test(`Approach Social bouts` ~ Group, data = simba_plot)
-pval <- tt$p.value
 
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
+# ------------------------------------------------------------
+# Plot total duration
+# ------------------------------------------------------------
 
-y_max <- max(simba_plot$`Approach Social bouts`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = simba_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
+ggplot(
+  duration_comparison,
+  aes(
+    x = Behavior,
+    y = Total_Duration,
+    fill = Method
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.7),
+    width = 0.6
   ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = simba_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = `Approach Social bouts`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = `Approach Social bouts`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
+  geom_text(
+    aes(label = round(Total_Duration, 1)),
+    position = position_dodge(width = 0.7),
+    vjust = -0.4,
+    size = 5,
     fontface = "bold"
   ) +
-
-  labs(
-    title = "IS14 SimBA Approach-Social (AS)",
-    x = "",
-    y = "Approach-Social Bouts (#)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
-)
-```
-
-```{r}
-boris_plot <- Boris_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  )
-
-boris_summary <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(`Approach Social bouts`, na.rm = TRUE),
-    sd_bouts = sd(`Approach Social bouts`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`Approach Social bouts` ~ Group, data = boris_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(boris_plot$`Approach Social bouts`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = boris_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = `Approach Social bouts`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = `Approach Social bouts`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 Boris Approach-Social (AS)",
-    x = "",
-    y = "Approach-Social Bouts (#)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
-)
-```
-
-```{r}
-simba_plot <- SimBA_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  )
-
-freeze_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(`Approach Freeze bouts`, na.rm = TRUE),
-    sd_bouts = sd(`Approach Freeze bouts`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`Approach Freeze bouts` ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$`Approach Freeze bouts`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = freeze_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = freeze_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = `Approach Freeze bouts`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = `Approach Freeze bouts`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA Approach-Freeze (AF)",
-    x = "",
-    y = "Approach-Freeze Bouts (#)"
-  ) +
-
-  theme_minimal() +
- theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
-)
-```
-
-```{r}
-boris_plot <- Boris_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  )
-
-boris_freeze <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(`Approach Freeze bouts`, na.rm = TRUE),
-    sd_bouts = sd(`Approach Freeze bouts`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`Approach Freeze bouts` ~ Group, data = boris_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(boris_plot$`Approach Freeze bouts`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = boris_freeze,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_freeze,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = `Approach Freeze bouts`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = `Approach Freeze bouts`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 Boris Approach-Freeze (AF)",
-    x = "",
-    y = "Approach-Freeze Bouts (#)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
-)
-```
-
-```{r}
-simba_plot <- SimBA_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  )
-
-simba_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(`BA Social bouts`, na.rm = TRUE),
-    sd_bouts = sd(`BA Social bouts`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`BA Social bouts` ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$`BA Social bouts`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = simba_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = simba_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = `BA Social bouts`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = `BA Social bouts`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA Being Approached-Social (BAS)",
-    x = "",
-    y = "BAS Bouts (s)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
-)
-```
-
-```{r}
-boris_plot <- Boris_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  )
-
-boris_summary <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(`BA Social bouts`, na.rm = TRUE),
-    sd_bouts = sd(`BA Social bouts`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`BA Social bouts` ~ Group, data = boris_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(boris_plot$`BA Social bouts`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = boris_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = `BA Social bouts`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = `BA Social bouts`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
+  scale_fill_manual(
+    values = c(
+      "SimBA" = "black",
+      "BORIS" = "red"
     )
   ) +
   scale_y_continuous(
-  breaks = scales::pretty_breaks()
+    expand = expansion(mult = c(0, 0.12))
+  ) +
+  labs(
+    title = "SimBA vs BORIS: Total Bout Duration",
+    x = "Behavior",
+    y = "Total Duration (s)",
+    fill = "Scoring Method"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      size = 20,
+      face = "bold",
+      hjust = 0.5
+    ),
+    axis.title = element_text(
+      size = 18,
+      face = "bold"
+    ),
+    axis.text = element_text(
+      size = 16,
+      face = "bold"
+    ),
+    legend.title = element_text(
+      size = 16,
+      face = "bold"
+    ),
+    legend.text = element_text(
+      size = 14,
+      face = "bold"
+    )
+  )
+```
+
+```{r}
+# ------------------------------------------------------------
+# Calculate average bout duration
+# ------------------------------------------------------------
+
+average_duration_comparison <- duration_comparison %>%
+  mutate(
+    Average_Duration = ifelse(
+      N_Bouts > 0,
+      Total_Duration / N_Bouts,
+      NA_real_
+    )
+  )
+
+
+# ------------------------------------------------------------
+# Plot average bout duration
+# ------------------------------------------------------------
+
+ggplot(
+  average_duration_comparison,
+  aes(
+    x = Behavior,
+    y = Average_Duration,
+    fill = Method
+  )
 ) +
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
+  geom_col(
+    position = position_dodge(width = 0.7),
+    width = 0.6
   ) +
-
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
+  geom_text(
+    aes(label = round(Average_Duration, 2)),
+    position = position_dodge(width = 0.7),
+    vjust = -0.4,
+    size = 5,
     fontface = "bold"
   ) +
-
-  labs(
-    title = "IS14 Boris Being Approached-Social (BAS)",
-    x = "",
-    y = "Being Approached-Social Bouts (#)"
+  scale_fill_manual(
+    values = c(
+      "SimBA" = "black",
+      "BORIS" = "red"
+    )
   ) +
-
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.12))
+  ) +
+  labs(
+    title = "SimBA vs BORIS: Average Bout Duration",
+    x = "Behavior",
+    y = "Average Bout Duration (s)",
+    fill = "Scoring Method"
+  ) +
   theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+  theme(
+    plot.title = element_text(
+      size = 20,
+      face = "bold",
+      hjust = 0.5
+    ),
+    axis.title = element_text(
+      size = 18,
+      face = "bold"
+    ),
+    axis.text = element_text(
+      size = 16,
+      face = "bold"
+    ),
+    legend.title = element_text(
+      size = 16,
+      face = "bold"
+    ),
+    legend.text = element_text(
+      size = 14,
+      face = "bold"
+    )
+  )
+```
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(car)
+
+library(dplyr)
+library(ggplot2)
+library(car)
+
+# ------------------------------------------------------------
+# Significance labels
+# ------------------------------------------------------------
+
+get_sig <- function(p) {
+  if (is.na(p)) return("")
+  if (p < 0.001) return("***")
+  if (p < 0.01) return("**")
+  if (p < 0.05) return("*")
+  return("")
+}
+
+# ------------------------------------------------------------
+# Plotting function
+# ------------------------------------------------------------
+
+plot_behavior_bouts <- function(data, behavior_col, title, y_label) {
+
+  # ----------------------------------------------------------
+  # Add Condition and Sex
+  # ----------------------------------------------------------
+
+  plot_data <- data %>%
+    mutate(
+      Group = factor(
+        ifelse(Video %in% isolation_list, "Isolation", "Grouped"),
+        levels = c("Grouped", "Isolation")
+      ),
+      Sex = factor(
+        video_sex$Sex[match(Video, video_sex$Video)],
+        levels = c("male", "female")
+      ),
+      Category = factor(
+        paste(Group, Sex),
+        levels = c(
+          "Grouped male",
+          "Grouped female",
+          "Isolation male",
+          "Isolation female"
+        ),
+        labels = c(
+          "Grouped\nMale",
+          "Grouped\nFemale",
+          "Isolation\nMale",
+          "Isolation\nFemale"
+        )
+      )
+    )
+
+  # ----------------------------------------------------------
+  # Summary statistics
+  # ----------------------------------------------------------
+
+  summary_data <- plot_data %>%
+    group_by(Category) %>%
+    summarize(
+      mean_bouts = mean(.data[[behavior_col]], na.rm = TRUE),
+      sd_bouts = sd(.data[[behavior_col]], na.rm = TRUE),
+      .groups = "drop"
+    )
+
+    # ----------------------------------------------------------
+  # Two-factor linear model (Type II ANOVA)
+  # ----------------------------------------------------------
+
+  model_data <- plot_data %>%
+    filter(
+      !is.na(Group),
+      !is.na(Sex),
+      !is.na(.data[[behavior_col]])
+    )
+
+  contrasts(model_data$Group) <- contr.sum(2)
+  contrasts(model_data$Sex) <- contr.sum(2)
+
+  model <- lm(
+    reformulate(
+      c("Group", "Sex", "Group:Sex"),
+      response = paste0("`", behavior_col, "`")
+    ),
+    data = model_data
+  )
+
+  # Always use Type II ANOVA
+  anova_results <- car::Anova(model, type = 2)
+
+  p_group <- anova_results["Group", "Pr(>F)"]
+  p_sex <- anova_results["Sex", "Pr(>F)"]
+  p_interaction <- anova_results["Group:Sex", "Pr(>F)"]
+
+  # ----------------------------------------------------------
+  # Significance text
+  # ----------------------------------------------------------
+
+  sig_group <- get_sig(p_group)
+  sig_sex <- get_sig(p_sex)
+  sig_interaction <- get_sig(p_interaction)
+
+  sig_labels <- c(
+    if (sig_group != "") paste0("Condition: ", sig_group),
+    if (sig_sex != "") paste0("Sex: ", sig_sex),
+    if (sig_interaction != "")
+      paste0("Condition x Sex: ", sig_interaction)
+  )
+
+  sig_text <- paste(sig_labels, collapse = "\n")
+
+  # ----------------------------------------------------------
+  # Plot
+  # ----------------------------------------------------------
+
+  p <- ggplot() +
+
+    # SD error bars
+    geom_errorbar(
+      data = summary_data,
+      aes(
+        x = Category,
+        ymin = mean_bouts - sd_bouts,
+        ymax = mean_bouts + sd_bouts
+      ),
+      width = 0.15,
+      linewidth = 0.8
+    ) +
+
+    # Mean horizontal lines
+    geom_segment(
+      data = summary_data,
+      aes(
+        x = as.numeric(Category) - 0.20,
+        xend = as.numeric(Category) + 0.20,
+        y = mean_bouts,
+        yend = mean_bouts
+      ),
+      linewidth = 1.5,
+      color = "black"
+    ) +
+
+    # Individual points
+    geom_point(
+      data = plot_data,
+      aes(
+        x = Category,
+        y = .data[[behavior_col]],
+        color = Group,
+        shape = Sex
+      ),
+      fill = NA,
+      stroke = 1.5,
+      size = 3,
+      position = position_jitter(
+        width = 0.15,
+        height = 0,
+        seed = 123
+      )
+    ) +
+
+    scale_shape_manual(
+      values = c(
+        "male" = 24,
+        "female" = 21
+      ),
+      guide = "none"
+    ) +
+
+    scale_color_manual(
+      values = c(
+        "Grouped" = "black",
+        "Isolation" = "red"
+      ),
+      guide = "none"
+    ) +
+
+    # Significant effects only, top center
+    {
+      if (sig_text != "")
+        annotate(
+          "text",
+          x = 2.5,
+          y = Inf,
+          label = sig_text,
+          hjust = 0.5,
+          vjust = 1.5,
+          color = "red",
+          size = 5,
+          fontface = "bold"
+        )
+    } +
+
+    scale_x_discrete(
+      expand = expansion(add = 0.6)
+    ) +
+
+    labs(
+      title = title,
+      x = "",
+      y = y_label
+    ) +
+
+    theme_minimal() +
+    theme(
+      plot.title = element_text(
+        size = 20,
+        face = "bold",
+        hjust = 0.5
+      ),
+      axis.title = element_text(
+        size = 18,
+        face = "bold"
+      ),
+      axis.text = element_text(
+        size = 14,
+        face = "bold"
+      ),
+      legend.position = "none"
+    )
+
+  # ----------------------------------------------------------
+  # Display ANOVA with Condition instead of Group
+  # ----------------------------------------------------------
+
+  anova_display <- anova_results
+
+  rownames(anova_display) <- gsub(
+    "Group",
+    "Condition",
+    rownames(anova_display)
+  )
+
+  print(p)
+  print(anova_display)
+
+  invisible(list(
+    plot = p,
+    model = model,
+    anova = anova_display,
+    summary = summary_data
+  ))
+}
+result_simba_AS <- plot_behavior_bouts(
+  data = SimBA_sum,
+  behavior_col = "Approach Social bouts",
+  title = "IS13&14 SimBA Approach-Social (AS)",
+  y_label = "Approach-Social Bouts (#)"
 )
 ```
 
 ```{r}
-simba_plot <- SimBA_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  )
-
-freeze_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(`BA Freeze bouts`, na.rm = TRUE),
-    sd_bouts = sd(`BA Freeze bouts`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`BA Freeze bouts` ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$`BA Freeze bouts`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = freeze_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = freeze_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = `BA Freeze bouts`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = `BA Freeze bouts`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA Being Approached-Freeze (BAF)",
-    x = "",
-    y = "Being Approached-Freeze Bouts (#)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_boris_AS <- plot_behavior_bouts(
+  data = Boris_sum,
+  behavior_col = "Approach Social bouts",
+  title = "IS13&14 BORIS Approach-Social (AS)",
+  y_label = "Approach-Social Bouts (#)"
 )
 ```
 
 ```{r}
-Boris_plot <- Boris_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  )
-
-freeze_summary <- Boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(`BA Freeze bouts`, na.rm = TRUE),
-    sd_bouts = sd(`BA Freeze bouts`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`BA Freeze bouts` ~ Group, data = Boris_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(Boris_plot$`BA Freeze bouts`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = freeze_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = freeze_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(Boris_plot, Group == "Grouped"),
-    aes(x = Group, y = `BA Freeze bouts`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(Boris_plot, Group == "Isolation"),
-    aes(x = Group, y = `BA Freeze bouts`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS13 BORIS Being Approached-Freeze (BAF)",
-    x = "",
-    y = "Being Approached-Freeze Bouts (#)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_simba_AF <- plot_behavior_bouts(
+  data = SimBA_sum,
+  behavior_col = "Approach Freeze bouts",
+  title = "IS13&14 SimBA Approach-Freeze (AF)",
+  y_label = "Approach-Freeze Bouts (#)"
 )
 ```
 
 ```{r}
-# Calculate ratio once
-simba_plot <- SimBA_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped"),
-    ratio = (`Approach Social bouts` - `Approach Freeze bouts`) /
-            (`Approach Social bouts` + `Approach Freeze bouts`)
-  )
-
-ratio_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(ratio, na.rm = TRUE),
-    sd_bouts = sd(ratio, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(ratio ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$ratio, na.rm = TRUE)
-y_sig <- y_max + 0.15 * diff(range(simba_plot$ratio, na.rm = TRUE))
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = ratio_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = ratio_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = ratio),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = ratio),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.05 * diff(range(simba_plot$ratio, na.rm = TRUE)),
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA (AS-AF)/(AS+AF) Index",
-    x = "",
-    y = "AS-AF Conflict Index"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_boris_AF <- plot_behavior_bouts(
+  data = Boris_sum,
+  behavior_col = "Approach Freeze bouts",
+  title = "IS13&14 BORIS Approach-Freeze (AF)",
+  y_label = "Approach-Freeze Bouts (#)"
 )
 ```
 
 ```{r}
-# Calculate ratio once
-boris_plot <- Boris_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped"),
-    ratio = (`Approach Social bouts` - `Approach Freeze bouts`) /
-            (`Approach Social bouts` + `Approach Freeze bouts`)
+library(dplyr)
+library(ggplot2)
+library(car)
+
+# ------------------------------------------------------------
+# Significance labels
+# ------------------------------------------------------------
+
+get_sig <- function(p) {
+  if (is.na(p)) return("")
+  if (p < 0.001) return("***")
+  if (p < 0.01) return("**")
+  if (p < 0.05) return("*")
+  return("")
+}
+
+# ------------------------------------------------------------
+# BAS / BAF plotting function
+# ------------------------------------------------------------
+
+plot_BA_bouts <- function(data, behavior_col, title, y_label) {
+
+  # ----------------------------------------------------------
+  # Add Group and Sex
+  # ----------------------------------------------------------
+
+  plot_data <- data %>%
+    mutate(
+      Group = factor(
+        ifelse(Video %in% isolation_list, "Isolation", "Grouped"),
+        levels = c("Grouped", "Isolation")
+      ),
+      Sex = factor(
+        video_sex$Sex[match(Video, video_sex$Video)],
+        levels = c("male", "female")
+      ),
+      Category = factor(
+        paste(Group, Sex),
+        levels = c(
+          "Grouped male",
+          "Grouped female",
+          "Isolation male",
+          "Isolation female"
+        ),
+        labels = c(
+          "Grouped\nMale",
+          "Grouped\nFemale",
+          "Isolation\nMale",
+          "Isolation\nFemale"
+        )
+      )
+    )
+
+  # ----------------------------------------------------------
+  # Summary statistics
+  # ----------------------------------------------------------
+
+  summary_data <- plot_data %>%
+    group_by(Category) %>%
+    summarize(
+      mean_bouts = mean(.data[[behavior_col]], na.rm = TRUE),
+      sd_bouts = sd(.data[[behavior_col]], na.rm = TRUE),
+      .groups = "drop"
+    )
+
+  # ----------------------------------------------------------
+  # Two-factor linear model (Type II ANOVA)
+  # ----------------------------------------------------------
+
+  model_data <- plot_data %>%
+    filter(
+      !is.na(Group),
+      !is.na(Sex),
+      !is.na(.data[[behavior_col]])
+    )
+
+  contrasts(model_data$Group) <- contr.sum(2)
+  contrasts(model_data$Sex) <- contr.sum(2)
+
+  model <- lm(
+    reformulate(
+      c("Group", "Sex", "Group:Sex"),
+      response = paste0("`", behavior_col, "`")
+    ),
+    data = model_data
   )
 
-boris_ratio <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(ratio, na.rm = TRUE),
-    sd_bouts = sd(ratio, na.rm = TRUE),
-    .groups = "drop"
+  anova_results <- car::Anova(model, type = 2)
+
+  p_group <- anova_results["Group", "Pr(>F)"]
+  p_sex <- anova_results["Sex", "Pr(>F)"]
+  p_interaction <- anova_results["Group:Sex", "Pr(>F)"]
+
+  # ----------------------------------------------------------
+  # Significance labels
+  # ----------------------------------------------------------
+
+  sig_group <- get_sig(p_group)
+  sig_sex <- get_sig(p_sex)
+  sig_interaction <- get_sig(p_interaction)
+
+  sig_labels <- c(
+    if (sig_group != "") paste0("Condition: ", sig_group),
+    if (sig_sex != "") paste0("Sex: ", sig_sex),
+    if (sig_interaction != "")
+      paste0("Condition x Sex: ", sig_interaction)
   )
 
+  sig_text <- paste(sig_labels, collapse = "\n")
 
+  # ----------------------------------------------------------
+  # Plot
+  # ----------------------------------------------------------
 
-y_max <- max(boris_plot$ratio, na.rm = TRUE)
-y_sig <- y_max + 0.15 * diff(range(boris_plot$ratio, na.rm = TRUE))
+  p <- ggplot() +
 
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = boris_ratio,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_ratio,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = ratio),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
+    # SD error bars
+    geom_errorbar(
+      data = summary_data,
+      aes(
+        x = Category,
+        ymin = mean_bouts - sd_bouts,
+        ymax = mean_bouts + sd_bouts
+      ),
       width = 0.15,
-      height = 0,
-      seed = 123
+      linewidth = 0.8
+    ) +
+
+    # Mean horizontal lines
+    geom_segment(
+      data = summary_data,
+      aes(
+        x = as.numeric(Category) - 0.20,
+        xend = as.numeric(Category) + 0.20,
+        y = mean_bouts,
+        yend = mean_bouts
+      ),
+      linewidth = 1.5,
+      color = "black"
+    ) +
+
+    # Individual points
+    geom_point(
+      data = plot_data,
+      aes(
+        x = Category,
+        y = .data[[behavior_col]],
+        color = Group,
+        shape = Sex
+      ),
+      fill = NA,
+      stroke = 1.5,
+      size = 3,
+      position = position_jitter(
+        width = 0.15,
+        height = 0,
+        seed = 123
+      )
+    ) +
+
+    scale_shape_manual(
+      values = c(
+        "male" = 24,
+        "female" = 21
+      ),
+      guide = "none"
+    ) +
+
+    scale_color_manual(
+      values = c(
+        "Grouped" = "black",
+        "Isolation" = "red"
+      ),
+      guide = "none"
+    ) +
+
+    # Significance text at top center
+    {
+      if (sig_text != "")
+        annotate(
+          "text",
+          x = 2.5,
+          y = Inf,
+          label = sig_text,
+          hjust = 0.5,
+          vjust = 1.5,
+          color = "red",
+          size = 5,
+          fontface = "bold"
+        )
+    } +
+
+    scale_x_discrete(
+      expand = expansion(add = 0.6)
+    ) +
+
+    labs(
+      title = title,
+      x = "",
+      y = y_label
+    ) +
+
+    theme_minimal() +
+    theme(
+      plot.title = element_text(
+        size = 20,
+        face = "bold",
+        hjust = 0.5
+      ),
+      axis.title = element_text(
+        size = 18,
+        face = "bold"
+      ),
+      axis.text = element_text(
+        size = 14,
+        face = "bold"
+      ),
+      legend.position = "none"
     )
-  ) +
 
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = ratio),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
+  # ----------------------------------------------------------
+  # Display ANOVA using Condition instead of Group
+  # ----------------------------------------------------------
 
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
+  anova_display <- anova_results
 
-  labs(
-    title = "IS14 Boris (AS-AF)/(AS+AF) Index",
-    x = "",
-    y = "AS-AF Conflict Index"
-  ) +
+  rownames(anova_display) <- gsub(
+    "Group",
+    "Condition",
+    rownames(anova_display)
+  )
 
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+  print(p)
+  print(anova_display)
+
+  invisible(list(
+    plot = p,
+    model = model,
+    anova = anova_display,
+    summary = summary_data
+  ))
+}
+result_simba_BAS <- plot_BA_bouts(
+  data = SimBA_sum,
+  behavior_col = "BA Social bouts",
+  title = "IS13&14 SimBA Being Approached-Social (BAS)",
+  y_label = "BAS Bouts (#)"
 )
 ```
 
 ```{r}
-simba_plot <- SimBA_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped"),
-    ratio = (`BA Social bouts` - `BA Freeze bouts`) /
-            (`BA Social bouts` + `BA Freeze bouts`)
-  )
-
-ratio_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(ratio, na.rm = TRUE),
-    sd_bouts = sd(ratio, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(ratio ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$ratio, na.rm = TRUE)
-y_sig <- y_max + 0.15 * diff(range(simba_plot$ratio, na.rm = TRUE))
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = ratio_summary,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = ratio_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = ratio),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = ratio),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.05 * diff(range(simba_plot$ratio, na.rm = TRUE)),
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA (BAS-BAF)/(BAS+BAF) Index",
-    x = "",
-    y = "BAS-BAF Conflict Index"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_boris_BAS <- plot_BA_bouts(
+  data = Boris_sum,
+  behavior_col = "BA Social bouts",
+  title = "IS13&14 BORIS Being Approached-Social (BAS)",
+  y_label = "BAS Bouts (#)"
 )
 ```
 
 ```{r}
-# Calculate ratio once
-boris_plot <- Boris_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped"),
-    ratio = (`BA Social bouts` - `BA Freeze bouts`) /
-            (`BA Social bouts` + `BA Freeze bouts`)
-  )
-
-boris_ratio <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_bouts = mean(ratio, na.rm = TRUE),
-    sd_bouts = sd(ratio, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(ratio ~ Group, data = boris_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(boris_plot$ratio, na.rm = TRUE)
-y_sig <- y_max + 0.15 * diff(range(boris_plot$ratio, na.rm = TRUE))
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = boris_ratio,
-    aes(
-      x = Group,
-      ymin = mean_bouts - sd_bouts,
-      ymax = mean_bouts + sd_bouts
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_ratio,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_bouts,
-      yend = mean_bouts
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = ratio),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = ratio),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.05 * diff(range(boris_plot$ratio, na.rm = TRUE)),
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 Boris (BAS-BAF)/(BAS+BAF) Index",
-    x = "",
-    y = "BAS-BAF Conflict Index"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_simba_BAF <- plot_BA_bouts(
+  data = SimBA_sum,
+  behavior_col = "BA Freeze bouts",
+  title = "IS13&14 SimBA Being Approached-Freeze (BAF)",
+  y_label = "BAF Bouts (#)"
 )
 ```
 
 ```{r}
-simba_plot <- SimBA_sum %>%
-  mutate(
-    Group = ifelse(
-      Video %in% isolation_list,
-      "Isolation",
-      "Grouped"
-    )
-  ) %>%
-  mutate(
-    across(
-      -c(Video, Group),
-      ~ as.numeric(.)
-    )
-  )
-
-simba_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_time = mean(`Approach Social time`, na.rm = TRUE),
-    sd_time = sd(`Approach Social time`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`Approach Social time` ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$`Approach Social time`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = simba_summary,
-    aes(
-      x = Group,
-      ymin = mean_time - sd_time,
-      ymax = mean_time + sd_time
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = simba_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_time,
-      yend = mean_time
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = `Approach Social time`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = `Approach Social time`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA Approach-Social (AS) Time",
-    x = "",
-    y = "AS Time (s)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_boris_BAF <- plot_BA_bouts(
+  data = Boris_sum,
+  behavior_col = "BA Freeze bouts",
+  title = "IS13&14 BORIS Being Approached-Freeze (BAF)",
+  y_label = "BAF Bouts (#)"
 )
 ```
 
 ```{r}
-boris_plot <- Boris_sum %>%
-  mutate(
-    Group = ifelse(Video %in% isolation_list,
-                   "Isolation",
-                   "Grouped")
-  ) %>%
-  mutate(
-    across(
-      -c(Video, Group),
-      ~ as.numeric(.)
+library(dplyr)
+library(ggplot2)
+library(car)
+
+# ------------------------------------------------------------
+# Significance labels
+# ------------------------------------------------------------
+
+get_sig <- function(p) {
+  if (is.na(p)) return("")
+  if (p < 0.001) return("***")
+  if (p < 0.01) return("**")
+  if (p < 0.05) return("*")
+  return("")
+}
+
+# ------------------------------------------------------------
+# Index plotting function
+# ------------------------------------------------------------
+
+plot_behavior_index <- function(data, social_col, freeze_col,
+                                title, y_label) {
+
+  # ----------------------------------------------------------
+  # Add Group, Sex, and Index
+  # ----------------------------------------------------------
+
+  plot_data <- data %>%
+    mutate(
+      Group = factor(
+        ifelse(Video %in% isolation_list, "Isolation", "Grouped"),
+        levels = c("Grouped", "Isolation")
+      ),
+      Sex = factor(
+        video_sex$Sex[match(Video, video_sex$Video)],
+        levels = c("male", "female")
+      ),
+      Category = factor(
+        paste(Group, Sex),
+        levels = c(
+          "Grouped male",
+          "Grouped female",
+          "Isolation male",
+          "Isolation female"
+        ),
+        labels = c(
+          "Grouped\nMale",
+          "Grouped\nFemale",
+          "Isolation\nMale",
+          "Isolation\nFemale"
+        )
+      ),
+      ratio = ifelse(
+        .data[[social_col]] + .data[[freeze_col]] > 0,
+        (.data[[social_col]] - .data[[freeze_col]]) /
+          (.data[[social_col]] + .data[[freeze_col]]),
+        NA_real_
+      )
     )
+
+  # ----------------------------------------------------------
+  # Summary statistics
+  # ----------------------------------------------------------
+
+  ratio_summary <- plot_data %>%
+    group_by(Category) %>%
+    summarize(
+      mean_bouts = mean(ratio, na.rm = TRUE),
+      sd_bouts = sd(ratio, na.rm = TRUE),
+      .groups = "drop"
+    )
+
+  # ----------------------------------------------------------
+  # Two-factor linear model (Type II ANOVA)
+  # ----------------------------------------------------------
+
+  model_data <- plot_data %>%
+    filter(
+      !is.na(Group),
+      !is.na(Sex),
+      is.finite(ratio)
+    )
+
+  contrasts(model_data$Group) <- contr.sum(2)
+  contrasts(model_data$Sex) <- contr.sum(2)
+
+  model <- lm(
+    ratio ~ Group * Sex,
+    data = model_data
   )
 
-boris_summary <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_time = mean(`Approach Social time`, na.rm = TRUE),
-    sd_time = sd(`Approach Social time`, na.rm = TRUE),
-    .groups = "drop"
+  anova_results <- car::Anova(model, type = 2)
+
+  p_group <- anova_results["Group", "Pr(>F)"]
+  p_sex <- anova_results["Sex", "Pr(>F)"]
+  p_interaction <- anova_results["Group:Sex", "Pr(>F)"]
+
+  # ----------------------------------------------------------
+  # Significance labels
+  # ----------------------------------------------------------
+
+  sig_group <- get_sig(p_group)
+  sig_sex <- get_sig(p_sex)
+  sig_interaction <- get_sig(p_interaction)
+
+  sig_labels <- c(
+    if (sig_group != "") paste0("Condition: ", sig_group),
+    if (sig_sex != "") paste0("Sex: ", sig_sex),
+    if (sig_interaction != "")
+      paste0("Condition x Sex: ", sig_interaction)
   )
 
-# t-test
-tt <- t.test(`Approach Social time` ~ Group, data = boris_plot)
-pval <- tt$p.value
+  sig_text <- paste(sig_labels, collapse = "\n")
 
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
+  # ----------------------------------------------------------
+  # Plot
+  # ----------------------------------------------------------
 
-y_max <- max(boris_plot$`Approach Social time`, na.rm = TRUE)
-y_sig <- y_max * 1.10
+  p <- ggplot() +
 
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = boris_summary,
-    aes(
-      x = Group,
-      ymin = mean_time - sd_time,
-      ymax = mean_time + sd_time
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_time,
-      yend = mean_time
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = `Approach Social time`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
+    # SD error bars
+    geom_errorbar(
+      data = ratio_summary,
+      aes(
+        x = Category,
+        ymin = mean_bouts - sd_bouts,
+        ymax = mean_bouts + sd_bouts
+      ),
       width = 0.15,
-      height = 0,
-      seed = 123
+      linewidth = 0.8
+    ) +
+
+    # Mean horizontal lines
+    geom_segment(
+      data = ratio_summary,
+      aes(
+        x = as.numeric(Category) - 0.20,
+        xend = as.numeric(Category) + 0.20,
+        y = mean_bouts,
+        yend = mean_bouts
+      ),
+      linewidth = 1.5,
+      color = "black"
+    ) +
+
+    # Individual points
+    geom_point(
+      data = plot_data,
+      aes(
+        x = Category,
+        y = ratio,
+        color = Group,
+        shape = Sex
+      ),
+      fill = NA,
+      stroke = 1.5,
+      size = 3,
+      position = position_jitter(
+        width = 0.15,
+        height = 0,
+        seed = 123
+      )
+    ) +
+
+    scale_shape_manual(
+      values = c(
+        "male" = 24,
+        "female" = 21
+      ),
+      guide = "none"
+    ) +
+
+    scale_color_manual(
+      values = c(
+        "Grouped" = "black",
+        "Isolation" = "red"
+      ),
+      guide = "none"
+    ) +
+
+    # Significance text at top center
+    {
+      if (sig_text != "")
+        annotate(
+          "text",
+          x = 2.5,
+          y = Inf,
+          label = sig_text,
+          hjust = 0.5,
+          vjust = 1.5,
+          color = "red",
+          size = 5,
+          fontface = "bold"
+        )
+    } +
+
+    scale_x_discrete(
+      expand = expansion(add = 0.6)
+    ) +
+
+    labs(
+      title = title,
+      x = "",
+      y = y_label
+    ) +
+
+    theme_minimal() +
+    theme(
+      plot.title = element_text(
+        size = 20,
+        face = "bold",
+        hjust = 0.5
+      ),
+      axis.title = element_text(
+        size = 18,
+        face = "bold"
+      ),
+      axis.text = element_text(
+        size = 14,
+        face = "bold"
+      ),
+      legend.position = "none"
     )
-  ) +
 
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = `Approach Social time`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
+  # ----------------------------------------------------------
+  # Display ANOVA with Condition instead of Group
+  # ----------------------------------------------------------
 
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
+  anova_display <- anova_results
 
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
+  rownames(anova_display) <- gsub(
+    "Group",
+    "Condition",
+    rownames(anova_display)
+  )
 
-  labs(
-    title = "IS14 Boris Approach-Social (AS) Time",
-    x = "",
-    y = "AS Time (s)"
-  ) +
+  print(p)
+  print(anova_display)
 
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+  invisible(list(
+    plot = p,
+    model = model,
+    anova = anova_display,
+    summary = ratio_summary,
+    data = plot_data
+  ))
+}
+result_simba_A_index <- plot_behavior_index(
+  data = SimBA_sum,
+  social_col = "Approach Social bouts",
+  freeze_col = "Approach Freeze bouts",
+  title = "IS13&14 SimBA (AS-AF)/(AS+AF) Index",
+  y_label = "AS-AF Conflict Index"
 )
 ```
 
 ```{r}
-freeze_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_time = mean(`Approach Freeze time`, na.rm = TRUE),
-    sd_time = sd(`Approach Freeze time`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`Approach Freeze time` ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$`Approach Freeze time`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = freeze_summary,
-    aes(
-      x = Group,
-      ymin = mean_time - sd_time,
-      ymax = mean_time + sd_time
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = freeze_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_time,
-      yend = mean_time
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = `Approach Freeze time`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = `Approach Freeze time`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA Approach-Freeze (AF) Time",
-    x = "",
-    y = "AF Time (s)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_boris_A_index <- plot_behavior_index(
+  data = Boris_sum,
+  social_col = "Approach Social bouts",
+  freeze_col = "Approach Freeze bouts",
+  title = "IS13&14 BORIS (AS-AF)/(AS+AF) Index",
+  y_label = "AS-AF Conflict Index"
 )
 ```
 
 ```{r}
-boris_plot <- boris_plot %>%
-  mutate(
-    across(contains("time"), as.numeric)
-  )
-
-boris_freeze <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_time = mean(`Approach Freeze time`, na.rm = TRUE),
-    sd_time = sd(`Approach Freeze time`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`Approach Freeze time` ~ Group, data = boris_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(boris_plot$`Approach Freeze time`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = boris_freeze,
-    aes(
-      x = Group,
-      ymin = mean_time - sd_time,
-      ymax = mean_time + sd_time
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_freeze,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_time,
-      yend = mean_time
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = `Approach Freeze time`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = `Approach Freeze time`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 Boris Approach-Freeze (AF) Time",
-    x = "",
-    y = "AF Time (s)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_simba_BA_index <- plot_behavior_index(
+  data = SimBA_sum,
+  social_col = "BA Social bouts",
+  freeze_col = "BA Freeze bouts",
+  title = "IS13&14 SimBA (BAS-BAF)/(BAS+BAF) Index",
+  y_label = "BAS-BAF Conflict Index"
 )
 ```
 
 ```{r}
-simba_plot <- simba_plot %>%
-  mutate(
-    across(contains("time"), as.numeric)
-  )
-simba_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_time = mean(`BA Social time`, na.rm = TRUE),
-    sd_time = sd(`BA Social time`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`BA Social time` ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$`BA Social time`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = simba_summary,
-    aes(
-      x = Group,
-      ymin = mean_time - sd_time,
-      ymax = mean_time + sd_time
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = simba_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_time,
-      yend = mean_time
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = `BA Social time`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = `BA Social time`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA Being Approached-Social (BAS) Time",
-    x = "",
-    y = "BAS Time (s)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_boris_BA_index <- plot_behavior_index(
+  data = Boris_sum,
+  social_col = "BA Social bouts",
+  freeze_col = "BA Freeze bouts",
+  title = "IS13&14 BORIS (BAS-BAF)/(BAS+BAF) Index",
+  y_label = "BAS-BAF Conflict Index"
 )
 ```
 
 ```{r}
-boris_summary <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_time = mean(`BA Social time`, na.rm = TRUE),
-    sd_time = sd(`BA Social time`, na.rm = TRUE),
-    .groups = "drop"
+library(dplyr)
+library(ggplot2)
+library(car)
+
+# ------------------------------------------------------------
+# Significance labels
+# ------------------------------------------------------------
+
+get_sig <- function(p) {
+  if (is.na(p)) return("")
+  if (p < 0.001) return("***")
+  if (p < 0.01) return("**")
+  if (p < 0.05) return("*")
+  return("")
+}
+
+# ------------------------------------------------------------
+# Time plotting function
+# ------------------------------------------------------------
+
+plot_behavior_time <- function(data, behavior_col, title, y_label) {
+
+  # ----------------------------------------------------------
+  # Add Group and Sex
+  # ----------------------------------------------------------
+
+  plot_data <- data %>%
+    mutate(
+      Group = factor(
+        ifelse(Video %in% isolation_list, "Isolation", "Grouped"),
+        levels = c("Grouped", "Isolation")
+      ),
+      Sex = factor(
+        video_sex$Sex[match(Video, video_sex$Video)],
+        levels = c("male", "female")
+      ),
+      Category = factor(
+        paste(Group, Sex),
+        levels = c(
+          "Grouped male",
+          "Grouped female",
+          "Isolation male",
+          "Isolation female"
+        ),
+        labels = c(
+          "Grouped\nMale",
+          "Grouped\nFemale",
+          "Isolation\nMale",
+          "Isolation\nFemale"
+        )
+      ),
+      Time = as.numeric(as.character(.data[[behavior_col]]))
+    )
+
+  # ----------------------------------------------------------
+  # Summary statistics
+  # ----------------------------------------------------------
+
+  time_summary <- plot_data %>%
+    group_by(Category) %>%
+    summarize(
+      mean_time = mean(Time, na.rm = TRUE),
+      sd_time = sd(Time, na.rm = TRUE),
+      .groups = "drop"
+    )
+
+  # ----------------------------------------------------------
+  # Two-factor linear model (Type II ANOVA)
+  # ----------------------------------------------------------
+
+  model_data <- plot_data %>%
+    filter(
+      !is.na(Group),
+      !is.na(Sex),
+      is.finite(Time)
+    )
+
+  contrasts(model_data$Group) <- contr.sum(2)
+  contrasts(model_data$Sex) <- contr.sum(2)
+
+  model <- lm(
+    Time ~ Group * Sex,
+    data = model_data
   )
 
-# t-test
-tt <- t.test(`BA Social time` ~ Group, data = boris_plot)
-pval <- tt$p.value
+  # Always use Type II ANOVA
+  anova_results <- car::Anova(model, type = 2)
 
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
+  p_group <- anova_results["Group", "Pr(>F)"]
+  p_sex <- anova_results["Sex", "Pr(>F)"]
+  p_interaction <- anova_results["Group:Sex", "Pr(>F)"]
 
-y_max <- max(boris_plot$`BA Social time`, na.rm = TRUE)
-y_sig <- y_max * 1.10
+  # ----------------------------------------------------------
+  # Significance labels (no "ns")
+  # ----------------------------------------------------------
 
-ggplot() +
+  sig_group <- get_sig(p_group)
+  sig_sex <- get_sig(p_sex)
+  sig_interaction <- get_sig(p_interaction)
 
-  # SD error bars
-  geom_errorbar(
-    data = boris_summary,
-    aes(
-      x = Group,
-      ymin = mean_time - sd_time,
-      ymax = mean_time + sd_time
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
+  sig_labels <- c(
+    if (sig_group != "") paste0("Condition: ", sig_group),
+    if (sig_sex != "") paste0("Sex: ", sig_sex),
+    if (sig_interaction != "")
+      paste0("Condition x Sex: ", sig_interaction)
+  )
 
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_time,
-      yend = mean_time
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
+  sig_text <- paste(sig_labels, collapse = "\n")
 
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = `BA Social time`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
+  # ----------------------------------------------------------
+  # Plot
+  # ----------------------------------------------------------
+
+  p <- ggplot() +
+
+    # SD error bars
+    geom_errorbar(
+      data = time_summary,
+      aes(
+        x = Category,
+        ymin = mean_time - sd_time,
+        ymax = mean_time + sd_time
+      ),
       width = 0.15,
-      height = 0,
-      seed = 123
+      linewidth = 0.8
+    ) +
+
+    # Mean horizontal lines
+    geom_segment(
+      data = time_summary,
+      aes(
+        x = as.numeric(Category) - 0.20,
+        xend = as.numeric(Category) + 0.20,
+        y = mean_time,
+        yend = mean_time
+      ),
+      linewidth = 1.5,
+      color = "black"
+    ) +
+
+    # Individual points
+    geom_point(
+      data = plot_data,
+      aes(
+        x = Category,
+        y = Time,
+        color = Group,
+        shape = Sex
+      ),
+      fill = NA,
+      stroke = 1.5,
+      size = 3,
+      position = position_jitter(
+        width = 0.15,
+        height = 0,
+        seed = 123
+      )
+    ) +
+
+    scale_shape_manual(
+      values = c(
+        "male" = 24,
+        "female" = 21
+      ),
+      guide = "none"
+    ) +
+
+    scale_color_manual(
+      values = c(
+        "Grouped" = "black",
+        "Isolation" = "red"
+      ),
+      guide = "none"
+    ) +
+
+    # Significant effects only, top center
+    {
+      if (sig_text != "")
+        annotate(
+          "text",
+          x = 2.5,
+          y = Inf,
+          label = sig_text,
+          hjust = 0.5,
+          vjust = 1.5,
+          color = "red",
+          size = 5,
+          fontface = "bold"
+        )
+    } +
+
+    scale_x_discrete(
+      expand = expansion(add = 0.6)
+    ) +
+
+    labs(
+      title = title,
+      x = "",
+      y = y_label
+    ) +
+
+    theme_minimal() +
+    theme(
+      plot.title = element_text(
+        size = 20,
+        face = "bold",
+        hjust = 0.5
+      ),
+      axis.title = element_text(
+        size = 18,
+        face = "bold"
+      ),
+      axis.text = element_text(
+        size = 14,
+        face = "bold"
+      ),
+      legend.position = "none"
     )
-  ) +
 
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = `BA Social time`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
+  # ----------------------------------------------------------
+  # Display ANOVA with Condition instead of Group
+  # ----------------------------------------------------------
 
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
+  anova_display <- anova_results
 
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
+  rownames(anova_display) <- gsub(
+    "Group",
+    "Condition",
+    rownames(anova_display)
+  )
 
-  labs(
-    title = "IS14 Boris Being Approached-Social (BAS) Time",
-    x = "",
-    y = "BAS Time (s)"
-  ) +
+  print(p)
+  print(anova_display)
 
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+  invisible(list(
+    plot = p,
+    model = model,
+    anova = anova_display,
+    summary = time_summary,
+    data = plot_data
+  ))
+}
+result_simba_AS_time <- plot_behavior_time(
+  data = SimBA_sum,
+  behavior_col = "Approach Social time",
+  title = "IS13&14 SimBA Approach-Social (AS) Time",
+  y_label = "AS Time (s)"
 )
 ```
 
 ```{r}
-freeze_summary <- simba_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_time = mean(`BA Freeze time`, na.rm = TRUE),
-    sd_time = sd(`BA Freeze time`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`BA Freeze time` ~ Group, data = simba_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
-)
-
-y_max <- max(simba_plot$`BA Freeze time`, na.rm = TRUE)
-y_sig <- y_max * 1.10
-
-ggplot() +
-
-  # SD error bars
-  geom_errorbar(
-    data = freeze_summary,
-    aes(
-      x = Group,
-      ymin = mean_time - sd_time,
-      ymax = mean_time + sd_time
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
-
-  # Mean horizontal lines
-  geom_segment(
-    data = freeze_summary,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_time,
-      yend = mean_time
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Grouped points
-  geom_point(
-    data = subset(simba_plot, Group == "Grouped"),
-    aes(x = Group, y = `BA Freeze time`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(simba_plot, Group == "Isolation"),
-    aes(x = Group, y = `BA Freeze time`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 SimBA Being Approached-Freeze (BAF) Time",
-    x = "",
-    y = "BAF Time (s)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+result_boris_AS_time <- plot_behavior_time(
+  data = Boris_sum,
+  behavior_col = "Approach Social time",
+  title = "IS13&14 BORIS Approach-Social (AS) Time",
+  y_label = "AS Time (s)"
 )
 ```
 
 ```{r}
-boris_freeze <- boris_plot %>%
-  group_by(Group) %>%
-  summarize(
-    mean_time = mean(`BA Freeze time`, na.rm = TRUE),
-    sd_time = sd(`BA Freeze time`, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-# t-test
-tt <- t.test(`BA Freeze time` ~ Group, data = boris_plot)
-pval <- tt$p.value
-
-sig_label <- case_when(
-  pval < 0.001 ~ "***",
-  pval < 0.01  ~ "**",
-  pval < 0.05  ~ "*",
-  TRUE         ~ ""
+result_simba_AF_time <- plot_behavior_time(
+  data = SimBA_sum,
+  behavior_col = "Approach Freeze time",
+  title = "IS13&14 SimBA Approach-Freeze (AF) Time",
+  y_label = "AF Time (s)"
 )
+```
 
-y_max <- max(boris_plot$`BA Freeze time`, na.rm = TRUE)
-y_sig <- y_max * 1.10
+```{r}
+result_boris_AF_time <- plot_behavior_time(
+  data = Boris_sum,
+  behavior_col = "Approach Freeze time",
+  title = "IS13&14 BORIS Approach-Freeze (AF) Time",
+  y_label = "AF Time (s)"
+)
+```
 
-ggplot() +
+```{r}
+result_simba_BAS_time <- plot_behavior_time(
+  data = SimBA_sum,
+  behavior_col = "BA Social time",
+  title = "IS13&14 SimBA Being Approached-Social (BAS) Time",
+  y_label = "BAS Time (s)"
+)
+```
 
-  # SD error bars
-  geom_errorbar(
-    data = boris_freeze,
-    aes(
-      x = Group,
-      ymin = mean_time - sd_time,
-      ymax = mean_time + sd_time
-    ),
-    width = 0.15,
-    linewidth = 0.8
-  ) +
+```{r}
+result_boris_BAS_time <- plot_behavior_time(
+  data = Boris_sum,
+  behavior_col = "BA Social time",
+  title = "IS13&14 BORIS Being Approached-Social (BAS) Time",
+  y_label = "BAS Time (s)"
+)
+```
 
-  # Mean horizontal lines
-  geom_segment(
-    data = boris_freeze,
-    aes(
-      x = as.numeric(factor(Group)) - 0.20,
-      xend = as.numeric(factor(Group)) + 0.20,
-      y = mean_time,
-      yend = mean_time
-    ),
-    linewidth = 1.5,
-    color = "black"
-  ) +
+```{r}
+result_simba_BAF_time <- plot_behavior_time(
+  data = SimBA_sum,
+  behavior_col = "BA Freeze time",
+  title = "IS13&14 SimBA Being Approached-Freeze (BAF) Time",
+  y_label = "BAF Time (s)"
+)
+```
 
-  # Grouped points
-  geom_point(
-    data = subset(boris_plot, Group == "Grouped"),
-    aes(x = Group, y = `BA Freeze time`),
-    shape = 24,
-    color = "black",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Isolation points
-  geom_point(
-    data = subset(boris_plot, Group == "Isolation"),
-    aes(x = Group, y = `BA Freeze time`),
-    shape = 21,
-    color = "red",
-    fill = NA,
-    stroke = 1.5,
-    size = 3,
-    position = position_jitter(
-      width = 0.15,
-      height = 0,
-      seed = 123
-    )
-  ) +
-
-  # Thick significance line
-  annotate(
-    "segment",
-    x = 1,
-    xend = 2,
-    y = y_sig,
-    yend = y_sig,
-    linewidth = 1.5,
-    color = "black"
-  ) +
-
-  # Red significance stars
-  annotate(
-    "text",
-    x = 1.5,
-    y = y_sig + 0.03 * y_max,
-    label = sig_label,
-    color = "red",
-    size = 7,
-    fontface = "bold"
-  ) +
-
-  labs(
-    title = "IS14 Boris Being Approached-Freeze (BAF) Time",
-    x = "",
-    y = "BAF Time (s)"
-  ) +
-
-  theme_minimal() +
-theme(
-  plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
-  axis.title = element_text(size = 18, face = "bold"),
-  axis.text = element_text(size = 16, face = "bold")
+```{r}
+result_boris_BAF_time <- plot_behavior_time(
+  data = Boris_sum,
+  behavior_col = "BA Freeze time",
+  title = "IS13&14 BORIS Being Approached-Freeze (BAF) Time",
+  y_label = "BAF Time (s)"
 )
 ```
 
@@ -14252,12 +13161,12 @@ plot_simba_distribution <- function(data, title) {
 
 p_simba_social <- plot_simba_distribution(
   simba_social,
-  "IS14 SimBA Social Bout Duration"
+  "IS13&14 SimBA Social Bout Duration"
 )
 
 p_simba_freeze <- plot_simba_distribution(
   simba_freeze,
-  "IS14 SimBA Freeze/Withdrawal Bout Duration"
+  "IS13&14 SimBA Freeze/Withdrawal Bout Duration"
 )
 
 print(p_simba_social)
@@ -14407,14 +13316,691 @@ plot_boris_distribution <- function(data, title) {
 
 p_boris_social <- plot_boris_distribution(
   boris_social,
-  "IS14 BORIS Social Bout Duration"
+  "IS13&14 BORIS Social Bout Duration"
 )
 
 p_boris_freeze <- plot_boris_distribution(
   boris_freeze,
-  "IS14 BORIS Freeze/Withdrawal Bout Duration"
+  "IS13&14 BORIS Freeze/Withdrawal Bout Duration"
 )
 
 print(p_boris_social)
 print(p_boris_freeze)
+```
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(stringr)
+library(tidyr)
+
+# ------------------------------------------------------------
+# Compress x-axis after 3 seconds
+# ------------------------------------------------------------
+
+compress_x <- function(x, cutoff = 3, compression = 0.15) {
+  ifelse(x <= cutoff, x, cutoff + (x - cutoff) * compression)
+}
+
+# ------------------------------------------------------------
+# Prepare SimBA data
+# ------------------------------------------------------------
+
+simba_bouts <- sum_bouts %>%
+  mutate(
+    behavior = str_to_lower(str_trim(behavior)),
+    bout_time = as.numeric(end_time) - as.numeric(start_time)
+  )
+
+# Approach-Social (AS)
+simba_AS <- simba_bouts %>%
+  filter(behavior == "approach_social")
+
+# Being Approached-Social (BAS)
+simba_BAS <- simba_bouts %>%
+  filter(behavior == "nonapproach_social")
+
+# Approach-Freeze (AF)
+simba_AF <- simba_bouts %>%
+  filter(behavior == "approach_freeze")
+
+# Being Approached-Freeze (BAF)
+simba_BAF <- simba_bouts %>%
+  filter(behavior == "nonapproach_freeze")
+
+# ------------------------------------------------------------
+# Plot function
+# ------------------------------------------------------------
+
+plot_simba_distribution <- function(data, title) {
+
+  # Include all videos, including those with zero bouts
+  video_info <- video_sex %>%
+    transmute(
+      video_name = Video,
+      Sex = factor(
+        str_to_title(Sex),
+        levels = c("Male", "Female")
+      ),
+      group = factor(
+        ifelse(
+          Video %in% isolation_list,
+          "Isolation",
+          "Grouped"
+        ),
+        levels = c("Grouped", "Isolation")
+      )
+    )
+
+  # Number of videos in each group and sex
+  video_counts <- video_info %>%
+    count(group, Sex, name = "n_videos")
+
+  # Count bouts in original 0.1-second bins
+  plot_data <- data %>%
+    inner_join(video_info, by = "video_name") %>%
+    filter(
+      is.finite(bout_time),
+      bout_time >= 0,
+      bout_time < 15
+    ) %>%
+    mutate(
+      bin = floor(bout_time / 0.1)
+    ) %>%
+    count(group, Sex, bin, name = "n") %>%
+    complete(
+      group = factor(
+        c("Grouped", "Isolation"),
+        levels = c("Grouped", "Isolation")
+      ),
+      Sex = factor(
+        c("Male", "Female"),
+        levels = c("Male", "Female")
+      ),
+      bin = 0:149,
+      fill = list(n = 0)
+    ) %>%
+    left_join(
+      video_counts,
+      by = c("group", "Sex")
+    ) %>%
+    mutate(
+      bouts_per_video = n / n_videos,
+      xmin = bin * 0.1,
+      xmax = xmin + 0.1,
+      xmin_plot = compress_x(xmin),
+      xmax_plot = compress_x(xmax),
+      region = ifelse(
+        xmin >= 3,
+        "Tail",
+        "Main"
+      )
+    )
+
+  ggplot(plot_data) +
+
+    geom_rect(
+      aes(
+        xmin = xmin_plot,
+        xmax = xmax_plot,
+        ymin = 0,
+        ymax = bouts_per_video,
+        fill = group,
+        alpha = region
+      ),
+      color = "white",
+      linewidth = 0.1
+    ) +
+
+    facet_grid(group ~ Sex) +
+
+    scale_fill_manual(
+      values = c(
+        "Grouped" = "black",
+        "Isolation" = "red"
+      )
+    ) +
+
+    scale_alpha_manual(
+      values = c(
+        "Main" = 1,
+        "Tail" = 0.3
+      ),
+      guide = "none"
+    ) +
+
+    scale_x_continuous(
+      breaks = compress_x(c(0, 1, 2, 3, 5, 10, 15)),
+      labels = c("0", "1", "2", "3", "5", "10", "15"),
+      limits = c(0, compress_x(15)),
+      expand = c(0, 0)
+    ) +
+
+    scale_y_continuous(
+      expand = expansion(mult = c(0, 0.05))
+    ) +
+
+    labs(
+      title = title,
+      x = "Bout Duration (s)",
+      y = "Bouts per Video"
+    ) +
+
+    theme_classic(base_size = 13) +
+
+    theme(
+      plot.title = element_text(
+        size = 16,
+        face = "bold",
+        hjust = 0.5
+      ),
+      axis.title = element_text(
+        size = 13,
+        face = "bold"
+      ),
+      axis.text = element_text(
+        size = 11,
+        color = "black"
+      ),
+      strip.background = element_blank(),
+      strip.text = element_text(
+        size = 12,
+        face = "bold"
+      ),
+      legend.position = "none",
+      panel.spacing = grid::unit(0.8, "lines")
+    )
+}
+
+# ------------------------------------------------------------
+# 1. SimBA Approach-Social (AS)
+# ------------------------------------------------------------
+
+p_simba_AS <- plot_simba_distribution(
+  simba_AS,
+  "IS13&14 SimBA Approach-Social (AS) Bout Duration"
+)
+
+print(p_simba_AS)
+
+# ------------------------------------------------------------
+# 2. SimBA Being Approached-Social (BAS)
+# ------------------------------------------------------------
+
+p_simba_BAS <- plot_simba_distribution(
+  simba_BAS,
+  "IS13&14 SimBA Being Approached-Social (BAS) Bout Duration"
+)
+
+print(p_simba_BAS)
+
+# ------------------------------------------------------------
+# 3. SimBA Approach-Freeze (AF)
+# ------------------------------------------------------------
+
+p_simba_AF <- plot_simba_distribution(
+  simba_AF,
+  "IS13&14 SimBA Approach-Freeze (AF) Bout Duration"
+)
+
+print(p_simba_AF)
+
+# ------------------------------------------------------------
+# 4. SimBA Being Approached-Freeze (BAF)
+# ------------------------------------------------------------
+
+p_simba_BAF <- plot_simba_distribution(
+  simba_BAF,
+  "IS13&14 SimBA Being Approached-Freeze (BAF) Bout Duration"
+)
+
+print(p_simba_BAF)
+```
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(stringr)
+library(tidyr)
+
+# ------------------------------------------------------------
+# Compress x-axis after 3 seconds
+# ------------------------------------------------------------
+
+compress_x <- function(x, cutoff = 3, compression = 0.15) {
+  ifelse(x <= cutoff, x, cutoff + (x - cutoff) * compression)
+}
+
+# ------------------------------------------------------------
+# Prepare BORIS data
+# ------------------------------------------------------------
+
+boris_bouts_clean <- boris_bouts %>%
+  mutate(
+    behavior_clean = str_to_lower(str_trim(Behavior)),
+    bout_time = as.numeric(`Stop (s)`) -
+                as.numeric(`Start (s)`)
+  )
+
+# Approach-Social (AS)
+boris_AS <- boris_bouts_clean %>%
+  filter(
+    str_detect(behavior_clean, fixed("e-i-social"))
+  )
+
+# Being Approached-Social (BAS)
+boris_BAS <- boris_bouts_clean %>%
+  filter(
+    str_detect(behavior_clean, fixed("i-e-social"))
+  )
+
+# Approach-Freeze (AF)
+boris_AF <- boris_bouts_clean %>%
+  filter(
+    str_detect(behavior_clean, fixed("e-i-freez"))
+  )
+
+# Being Approached-Freeze (BAF)
+boris_BAF <- boris_bouts_clean %>%
+  filter(
+    str_detect(behavior_clean, fixed("i-e-freez"))
+  )
+
+# ------------------------------------------------------------
+# Plot function
+# ------------------------------------------------------------
+
+plot_boris_distribution <- function(data, title) {
+
+  # Include all videos, including those with zero bouts
+  video_info <- video_sex %>%
+    transmute(
+      video_name = Video,
+      Sex = factor(
+        str_to_title(Sex),
+        levels = c("Male", "Female")
+      ),
+      group = factor(
+        ifelse(
+          Video %in% isolation_list,
+          "Isolation",
+          "Grouped"
+        ),
+        levels = c("Grouped", "Isolation")
+      )
+    )
+
+  # Number of videos in each Condition and Sex
+  video_counts <- video_info %>%
+    count(group, Sex, name = "n_videos")
+
+  # Count bouts in original 0.1-second bins
+  plot_data <- data %>%
+    inner_join(video_info, by = "video_name") %>%
+    filter(
+      is.finite(bout_time),
+      bout_time >= 0,
+      bout_time < 15
+    ) %>%
+    mutate(
+      bin = floor(bout_time / 0.1)
+    ) %>%
+    count(group, Sex, bin, name = "n") %>%
+    complete(
+      group = factor(
+        c("Grouped", "Isolation"),
+        levels = c("Grouped", "Isolation")
+      ),
+      Sex = factor(
+        c("Male", "Female"),
+        levels = c("Male", "Female")
+      ),
+      bin = 0:149,
+      fill = list(n = 0)
+    ) %>%
+    left_join(
+      video_counts,
+      by = c("group", "Sex")
+    ) %>%
+    mutate(
+      bouts_per_video = n / n_videos,
+      xmin = bin * 0.1,
+      xmax = xmin + 0.1,
+      xmin_plot = compress_x(xmin),
+      xmax_plot = compress_x(xmax),
+      region = ifelse(
+        xmin >= 3,
+        "Tail",
+        "Main"
+      )
+    )
+
+  ggplot(plot_data) +
+
+    # Histogram bars
+    geom_rect(
+      aes(
+        xmin = xmin_plot,
+        xmax = xmax_plot,
+        ymin = 0,
+        ymax = bouts_per_video,
+        fill = group,
+        alpha = region
+      ),
+      color = "white",
+      linewidth = 0.1
+    ) +
+
+    # Four panels
+    facet_grid(group ~ Sex) +
+
+    scale_fill_manual(
+      values = c(
+        "Grouped" = "black",
+        "Isolation" = "red"
+      )
+    ) +
+
+    # Fade bars after 3 seconds
+    scale_alpha_manual(
+      values = c(
+        "Main" = 1,
+        "Tail" = 0.3
+      ),
+      guide = "none"
+    ) +
+
+    # Compressed x-axis
+    scale_x_continuous(
+      breaks = compress_x(
+        c(0, 1, 2, 3, 5, 10, 15)
+      ),
+      labels = c(
+        "0", "1", "2", "3", "5", "10", "15"
+      ),
+      limits = c(0, compress_x(15)),
+      expand = c(0, 0)
+    ) +
+
+    scale_y_continuous(
+      expand = expansion(mult = c(0, 0.05))
+    ) +
+
+    labs(
+      title = title,
+      x = "Bout Duration (s)",
+      y = "Bouts per Video"
+    ) +
+
+    theme_classic(base_size = 13) +
+
+    theme(
+      plot.title = element_text(
+        size = 16,
+        face = "bold",
+        hjust = 0.5
+      ),
+      axis.title = element_text(
+        size = 13,
+        face = "bold"
+      ),
+      axis.text = element_text(
+        size = 11,
+        color = "black"
+      ),
+      strip.background = element_blank(),
+      strip.text = element_text(
+        size = 12,
+        face = "bold"
+      ),
+      legend.position = "none",
+      panel.spacing = grid::unit(0.8, "lines")
+    )
+}
+
+# ------------------------------------------------------------
+# 1. BORIS Approach-Social (AS)
+# ------------------------------------------------------------
+
+p_boris_AS <- plot_boris_distribution(
+  boris_AS,
+  "IS13&14 BORIS Approach-Social (AS) Bout Duration"
+)
+
+print(p_boris_AS)
+
+# ------------------------------------------------------------
+# 2. BORIS Being Approached-Social (BAS)
+# ------------------------------------------------------------
+
+p_boris_BAS <- plot_boris_distribution(
+  boris_BAS,
+  "IS13&14 BORIS Being Approached-Social (BAS) Bout Duration"
+)
+
+print(p_boris_BAS)
+
+# ------------------------------------------------------------
+# 3. BORIS Approach-Freeze (AF)
+# ------------------------------------------------------------
+
+p_boris_AF <- plot_boris_distribution(
+  boris_AF,
+  "IS13&14 BORIS Approach-Freeze (AF) Bout Duration"
+)
+
+print(p_boris_AF)
+
+# ------------------------------------------------------------
+# 4. BORIS Being Approached-Freeze (BAF)
+# ------------------------------------------------------------
+
+p_boris_BAF <- plot_boris_distribution(
+  boris_BAF,
+  "IS13&14 BORIS Being Approached-Freeze (BAF) Bout Duration"
+)
+
+print(p_boris_BAF)
+
+# ------------------------------------------------------------
+# Check selected bout counts
+# ------------------------------------------------------------
+
+data.frame(
+  Behavior = c("AS", "BAS", "AF", "BAF"),
+  Bouts = c(
+    nrow(boris_AS),
+    nrow(boris_BAS),
+    nrow(boris_AF),
+    nrow(boris_BAF)
+  )
+)
+```
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(car)
+
+# ------------------------------------------------------------
+# Combine Approach and Being Approached
+# ------------------------------------------------------------
+
+prepare_combined_behavior <- function(data) {
+
+  data %>%
+    mutate(
+      # Total Social bouts = AS + BAS
+      `Total Social bouts` =
+        `Approach Social bouts` + `BA Social bouts`,
+
+      # Total Freeze bouts = AF + BAF
+      `Total Freeze bouts` =
+        `Approach Freeze bouts` + `BA Freeze bouts`,
+
+      # Conflict Index
+      `Conflict Index` = ifelse(
+        `Total Social bouts` + `Total Freeze bouts` > 0,
+
+        (`Total Social bouts` - `Total Freeze bouts`) /
+          (`Total Social bouts` + `Total Freeze bouts`),
+
+        NA_real_
+      )
+    )
+}
+
+
+# ------------------------------------------------------------
+# Prepare SimBA and BORIS
+# ------------------------------------------------------------
+
+SimBA_combined <- prepare_combined_behavior(SimBA_sum)
+
+BORIS_combined <- prepare_combined_behavior(Boris_sum)
+
+
+# ------------------------------------------------------------
+# 1. SimBA Social
+# ------------------------------------------------------------
+
+result_simba_social <- plot_behavior_bouts(
+  data = SimBA_combined,
+  behavior_col = "Total Social bouts",
+  title = "IS13&14 SimBA Social",
+  y_label = "Social Bouts (#)"
+)
+
+
+# ------------------------------------------------------------
+# 2. BORIS Social
+# ------------------------------------------------------------
+
+result_boris_social <- plot_behavior_bouts(
+  data = BORIS_combined,
+  behavior_col = "Total Social bouts",
+  title = "IS13&14 BORIS Social",
+  y_label = "Social Bouts (#)"
+)
+
+
+# ------------------------------------------------------------
+# 3. SimBA Freeze
+# ------------------------------------------------------------
+
+result_simba_freeze <- plot_behavior_bouts(
+  data = SimBA_combined,
+  behavior_col = "Total Freeze bouts",
+  title = "IS13&14 SimBA Freeze",
+  y_label = "Freeze Bouts (#)"
+)
+
+
+# ------------------------------------------------------------
+# 4. BORIS Freeze
+# ------------------------------------------------------------
+
+result_boris_freeze <- plot_behavior_bouts(
+  data = BORIS_combined,
+  behavior_col = "Total Freeze bouts",
+  title = "IS13&14 BORIS Freeze",
+  y_label = "Freeze Bouts (#)"
+)
+
+
+# ------------------------------------------------------------
+# 5. SimBA Conflict Index
+# ------------------------------------------------------------
+
+result_simba_conflict <- plot_behavior_bouts(
+  data = SimBA_combined,
+  behavior_col = "Conflict Index",
+  title = "IS13&14 SimBA Conflict Index",
+  y_label = "Conflict Index"
+)
+
+
+# ------------------------------------------------------------
+# 6. BORIS Conflict Index
+# ------------------------------------------------------------
+
+result_boris_conflict <- plot_behavior_bouts(
+  data = BORIS_combined,
+  behavior_col = "Conflict Index",
+  title = "IS13&14 BORIS Conflict Index",
+  y_label = "Conflict Index"
+)
+```
+
+```{r}
+library(dplyr)
+
+# ------------------------------------------------------------
+# Combine Approach and Being Approached times
+# ------------------------------------------------------------
+
+prepare_combined_time <- function(data) {
+
+  data %>%
+    mutate(
+      `Total Social time` =
+        as.numeric(as.character(`Approach Social time`)) +
+        as.numeric(as.character(`BA Social time`)),
+
+      `Total Freeze time` =
+        as.numeric(as.character(`Approach Freeze time`)) +
+        as.numeric(as.character(`BA Freeze time`))
+    )
+}
+
+SimBA_combined_time <- prepare_combined_time(SimBA_sum)
+BORIS_combined_time <- prepare_combined_time(Boris_sum)
+
+
+# ------------------------------------------------------------
+# 1. SimBA Social Time
+# ------------------------------------------------------------
+
+result_simba_social_time <- plot_behavior_time(
+  SimBA_combined_time,
+  "Total Social time",
+  "IS13&14 SimBA Social Time",
+  "Social Time (s)"
+)
+
+
+# ------------------------------------------------------------
+# 2. BORIS Social Time
+# ------------------------------------------------------------
+
+result_boris_social_time <- plot_behavior_time(
+  BORIS_combined_time,
+  "Total Social time",
+  "IS13&14 BORIS Social Time",
+  "Social Time (s)"
+)
+
+
+# ------------------------------------------------------------
+# 3. SimBA Freeze Time
+# ------------------------------------------------------------
+
+result_simba_freeze_time <- plot_behavior_time(
+  SimBA_combined_time,
+  "Total Freeze time",
+  "IS13&14 SimBA Freeze Time",
+  "Freeze Time (s)"
+)
+
+
+# ------------------------------------------------------------
+# 4. BORIS Freeze Time
+# ------------------------------------------------------------
+
+result_boris_freeze_time <- plot_behavior_time(
+  BORIS_combined_time,
+  "Total Freeze time",
+  "IS13&14 BORIS Freeze Time",
+  "Freeze Time (s)"
+)
 ```
